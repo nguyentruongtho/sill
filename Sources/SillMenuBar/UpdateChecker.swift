@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 import StreamProtocol
 
 /// Sill.app's update check (docs/update-notice-plan.md §6): asks GitHub's releases feed whether a
@@ -24,7 +24,7 @@ import StreamProtocol
 /// (AppDelegate's modal-loop rule).
 ///
 /// Main actor; the timers are run-loop timers that hop here with a Task.
-@MainActor @Observable
+@MainActor @Perceptible
 final class UpdateChecker {
     /// Where and when it checks: GitHub and the plan's schedule, or a test's (DebugHooks).
     struct Configuration {
@@ -60,21 +60,21 @@ final class UpdateChecker {
     /// Automatic checks: HostSettings' `updateCheck`, set through `setAutomatic`.
     private(set) var automatic: Bool
 
-    @ObservationIgnored let configuration: Configuration
+    @PerceptionIgnored let configuration: Configuration
     /// After every check GitHub answered: the automatic update decides then (AppUpdater.considerAutomatic).
-    @ObservationIgnored var onAnswered: (() -> Void)?
-    @ObservationIgnored private let running: SillVersion?
-    @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let session: URLSession
-    @ObservationIgnored private var started = false
-    @ObservationIgnored private var inFlight = false
+    @PerceptionIgnored var onAnswered: (() -> Void)?
+    @PerceptionIgnored private let running: SillVersion?
+    @PerceptionIgnored private let defaults: UserDefaults
+    @PerceptionIgnored private let session: URLSession
+    @PerceptionIgnored private var started = false
+    @PerceptionIgnored private var inFlight = false
     /// A Check Now waits on the check in flight (it joined an automatic one, or started it).
-    @ObservationIgnored private var manualPending = false
-    @ObservationIgnored private var timer: Timer?
+    @PerceptionIgnored private var manualPending = false
+    @PerceptionIgnored private var timer: Timer?
     /// After a check with no answer: the next automatic one, in memory only.
-    @ObservationIgnored private var retryAt: Date?
+    @PerceptionIgnored private var retryAt: Date?
     /// This period's jitter, drawn once per answer so a wake does not move the check.
-    @ObservationIgnored private var jitter: TimeInterval
+    @PerceptionIgnored private var jitter: TimeInterval
 
     init(configuration: Configuration, automatic: Bool, defaults: UserDefaults = .standard) {
         self.configuration = configuration

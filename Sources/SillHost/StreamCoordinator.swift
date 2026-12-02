@@ -2686,7 +2686,7 @@ package final class StreamCoordinator {
             // Locked during this switch's awaits: nothing of the window is staged, sized, raised or
             // captured (LockPolicy), but in the off-console view, which captures it where it is.
             if !lockAllowed.windows { await lockedMidSwitch(source); return }
-            print("Selecting window \(w.windowID) \(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "") frame \(w.frame) onScreen \(w.isOnScreen) active \(w.isActive)")
+            print("Selecting window \(w.windowID) \(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "") frame \(w.frame) onScreen \(w.isOnScreen) active \(Self.activeWords(w))")
             picked = w
             listedFullScreen = WindowRestore.coversDisplay(w.frame, WindowSizer.displayFrames()) ? id : nil
             streamedPID = w.owningApplication.map { (window: id, pid: $0.processID) }
@@ -2736,7 +2736,7 @@ package final class StreamCoordinator {
                 // (a window on a 1x display drawn at 1x into a 2x buffer filled its top-left quarter).
                 let windowFilter = SCContentFilter(desktopIndependentWindow: w)
                 filter = windowFilter
-                displayScale = Self.displayScale(of: windowFilter)
+                displayScale = Self.displayScale(of: w)
                 // Regular mode raises the picked window (2026-09-23, Noah: the Mac must show the
                 // picked window). A covered window stops repainting, so it would stream frozen, and
                 // keys go to the active app's key window. Done before capture starts, so the first
@@ -2854,7 +2854,7 @@ package final class StreamCoordinator {
                 if comeForward, !shuttingDown, lockAllowed.actsOnWindows { activateAndRaise(window: w) }   // regular mode now: a pick comes forward
                 let fallback = "\(w.owningApplication?.applicationName ?? "?") — \(w.title ?? "")\(useSoftwareEncoder ? " (software encoder)" : "")"
                 let windowFilter = SCContentFilter(desktopIndependentWindow: w)
-                let windowScale = Self.displayScale(of: windowFilter)
+                let windowScale = Self.displayScale(of: w)
                 let pixels = CaptureScale.windowSize(w.frame.size, knob: captureScale, displayScale: windowScale)
                 if !lockAllowed.windows { await lockedMidSwitch(source); return }   // locked meanwhile: no frame of it either
                 do {
@@ -3011,7 +3011,7 @@ package final class StreamCoordinator {
             ?? SCContentFilter(display: d, excludingWindows: [])
         // At most the display's own scale: ScreenCaptureKit scales a display up to fill a larger
         // buffer (5120×2880 for a 1x 2560×1440 display: four times the pixels to encode).
-        let scale = Self.displayScale(of: displayFilter)
+        let scale = Self.displayScale(of: d)
         let pixelScale = CaptureScale.effective(knob: captureScale, displayScale: scale)
         desktopStreamDisplay = d.displayID
         desktopStreamPoints = CGSize(width: d.width, height: d.height)
@@ -3441,13 +3441,52 @@ package final class StreamCoordinator {
 
     /// A filter's display scale as ScreenCaptureKit gives it (`pointPixelScale`: the scale it draws that
     /// content at), nil when it gives none.
+    @available(macOS 14, *)
     private static func displayScale(of filter: SCContentFilter) -> CGFloat? {
         CaptureScale.displayScale(pointPixelScale: filter.pointPixelScale)
     }
 
     /// The display scale ScreenCaptureKit has for `w` as it is, in regular mode: its filter's, made afresh.
+    /// Before macOS 14 (no `pointPixelScale`), the scale of the display the window's middle is on.
     private static func displayScale(of w: SCWindow) -> CGFloat? {
-        displayScale(of: SCContentFilter(desktopIndependentWindow: w))
+        if #available(macOS 14, *) {
+            return displayScale(of: SCContentFilter(desktopIndependentWindow: w))
+        }
+        return legacyDisplayScale(containing: w.frame)
+    }
+
+    /// The display scale of `d`: its filter's on macOS 14 and later, its display mode's before.
+    private static func displayScale(of d: SCDisplay) -> CGFloat? {
+        if #available(macOS 14, *) {
+            return displayScale(of: SCContentFilter(display: d, excludingWindows: []))
+        }
+        return legacyDisplayScale(of: d.displayID)
+    }
+
+    /// macOS 13: a display's scale as its current mode has it (pixels across over points across).
+    private static func legacyDisplayScale(of id: CGDirectDisplayID) -> CGFloat? {
+        guard let mode = CGDisplayCopyDisplayMode(id), mode.width > 0 else { return nil }
+        return CaptureScale.displayScale(pointPixelScale: Float(mode.pixelWidth) / Float(mode.width))
+    }
+
+    /// macOS 13: the scale of the display under `frame`'s middle (global, top-left coordinates, as
+    /// SCWindow.frame is), else of the first display it overlaps.
+    private static func legacyDisplayScale(containing frame: CGRect) -> CGFloat? {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        if CGGetDisplaysWithPoint(CGPoint(x: frame.midX, y: frame.midY), 16, &ids, &count) == .success, count > 0 {
+            return legacyDisplayScale(of: ids[0])
+        }
+        if CGGetDisplaysWithRect(frame, 16, &ids, &count) == .success, count > 0 {
+            return legacyDisplayScale(of: ids[0])
+        }
+        return nil
+    }
+
+    /// SCWindow.isActive is macOS 13.1's; the selection log says "?" before it.
+    private static func activeWords(_ w: SCWindow) -> String {
+        if #available(macOS 13.1, *) { return "\(w.isActive)" }
+        return "?"
     }
 
     /// The pixels a point a capture of `w` would run at now, in regular mode: the knob held to the
@@ -5360,7 +5399,7 @@ package final class StreamCoordinator {
         }
         if synthetic { return (evenPixels(1512 * scale), evenPixels(949 * scale)) }
         if let d = catalog.display {
-            let s = CaptureScale.effective(knob: scale, displayScale: Self.displayScale(of: SCContentFilter(display: d, excludingWindows: [])))
+            let s = CaptureScale.effective(knob: scale, displayScale: Self.displayScale(of: d))
             return (evenPixels(CGFloat(d.width) * s), evenPixels(CGFloat(d.height) * s))
         }
         return (evenPixels(1920 * scale), evenPixels(1080 * scale))

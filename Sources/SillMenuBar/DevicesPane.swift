@@ -1,3 +1,4 @@
+import Perception
 import AppKit
 import SwiftUI
 import SillHostCore
@@ -12,28 +13,30 @@ import StreamProtocol
 /// password at (the lock's warning).
 struct LiveDevicesPane: View {
     let model: AppModel
-    @Bindable var settings: HostSettings
+    @Perception.Bindable var settings: HostSettings
 
     var body: some View {
-        DevicesPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
-                    requirePairing: Binding(get: { settings.config.requirePairing }, set: { model.setRequirePairing($0) }),
-                    showPairingWindowToScreenSharing: $settings.showPairingWindowToScreenSharing,
-                    offConsoleView: $settings.config.offConsoleView,
-                    lockAfterSession: $settings.config.lockAfterSession,
-                    lockSleepsDisplay: $settings.config.lockSleepsDisplay,
-                    lockOnlyAfterAway: $settings.config.lockOnlyAfterAway,
-                    darkenScreen: $settings.darkenScreenOn,
-                    darkenOnlyAway: $settings.darkenOnlyAway,
-                    darkenKeysLock: $settings.config.darkenKeysLock,
-                    darkenHidesPointer: $settings.config.darkenHidesPointer,
-                    darkenWait: $settings.config.darkenWait,
-                    requirePairingProblem: model.requirePairingProblem,
-                    privacyLock: model.coordinator?.status.snapshot.privacyLock ?? PrivacyLockStatus(),
-                    accessibility: model.permissions.accessibility,
-                    actions: DevicesPane.Actions(pair: { model.pairDevice() },
-                                                 remove: { model.removeDevice($0) },
-                                                 rename: { model.renameDevice($0, to: $1) }))
-            .onAppear { model.coordinator?.lookAtDisplaysForLock() }
+        WithPerceptionTracking {
+            DevicesPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
+                        requirePairing: Binding(get: { settings.config.requirePairing }, set: { model.setRequirePairing($0) }),
+                        showPairingWindowToScreenSharing: $settings.showPairingWindowToScreenSharing,
+                        offConsoleView: $settings.config.offConsoleView,
+                        lockAfterSession: $settings.config.lockAfterSession,
+                        lockSleepsDisplay: $settings.config.lockSleepsDisplay,
+                        lockOnlyAfterAway: $settings.config.lockOnlyAfterAway,
+                        darkenScreen: $settings.darkenScreenOn,
+                        darkenOnlyAway: $settings.darkenOnlyAway,
+                        darkenKeysLock: $settings.config.darkenKeysLock,
+                        darkenHidesPointer: $settings.config.darkenHidesPointer,
+                        darkenWait: $settings.config.darkenWait,
+                        requirePairingProblem: model.requirePairingProblem,
+                        privacyLock: model.coordinator?.status.snapshot.privacyLock ?? PrivacyLockStatus(),
+                        accessibility: model.permissions.accessibility,
+                        actions: DevicesPane.Actions(pair: { model.pairDevice() },
+                                                     remove: { model.removeDevice($0) },
+                                                     rename: { model.renameDevice($0, to: $1) }))
+                .onAppear { model.coordinator?.lookAtDisplaysForLock() }
+        }
     }
 }
 
@@ -98,81 +101,83 @@ struct DevicesPane: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Require pairing", isOn: $requirePairing)
-                    .disabled(unavailable != nil)
-                if let problem = unavailable {
-                    Warning("Devices can’t connect: Sill couldn’t use its key in your keychain (\(withoutFullStop(problem))). Quit Sill and open it again, and choose Always Allow if the keychain asks.")
-                } else if let p = requirePairingProblem {
-                    let reason = withoutFullStop(p.reason)
-                    Warning(p.wanted
-                            ? "Pairing is required until Sill quits: Sill couldn’t update the keychain (\(reason)). Try again."
-                            : "Pairing is still required: Sill couldn’t update the keychain (\(reason)). Try again.")
-                }
-            } footer: {
-                if requirePairing {
-                    Footnote("Each iPhone or iPad pairs once: over the USB cable by itself, or on Wi\u{2011}Fi with a code this Mac shows when the device asks. Everything devices send and receive is encrypted.")
-                } else {
-                    Label("Any device on your network (or nearby, with Direct Wireless Connection on) and any app on this Mac can see and control it without pairing. Connections are still encrypted.",
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Section {
-                Toggle("Show the pairing window to screen sharing", isOn: $showPairingWindowToScreenSharing)
-            } footer: {
-                Footnote("Turn this on to pair while you use this Mac through Screen Sharing or another remote desktop app, as you would a Mac without a display. While it’s on, anyone who can see this Mac’s screen remotely can read the code. Devices streaming this Mac never show the window.")
-            }
-            // The off-console view (docs/off-console-plan.md, issue #316): at once, no restart; the Mac's alone.
-            Section {
-                Toggle("Show this account while another user is on the screen", isOn: $offConsoleView)
-            } footer: {
-                Footnote("For a Mac you reach only through Sill. While another user, or the login window, is on this Mac’s screen, devices see this account’s own desktop and windows instead of nothing: not what the screen shows, and nothing they tap or type reaches this account until it’s back on the screen.")
-            }
-            // Darken this Mac's screen (docs/privacy-mode-plan.md, part 2; #133, #323): at once, no restart; the Mac's
-            // alone. While it is on, its two switches (the plan's open decisions 2 and 3) and Accessibility's warning, the
-            // pointer's switch (open decision 14) and the wait after the last device leaves (Noah, 2026-11-24).
-            Section {
-                Toggle(DarkenPolicy.Words.toggle, isOn: $darkenScreen)
-                if darkenScreen {
-                    Toggle(DarkenPolicy.Words.awayToggle, isOn: $darkenOnlyAway)
-                    Toggle(DarkenPolicy.Words.keysToggle, isOn: $darkenKeysLock)
-                    if darkenKeysLock, !accessibility {
-                        Warning(DarkenPolicy.Words.accessibilityWarning)
+        WithPerceptionTracking {
+            Form {
+                Section {
+                    Toggle("Require pairing", isOn: $requirePairing)
+                        .disabled(unavailable != nil)
+                    if let problem = unavailable {
+                        Warning("Devices can’t connect: Sill couldn’t use its key in your keychain (\(withoutFullStop(problem))). Quit Sill and open it again, and choose Always Allow if the keychain asks.")
+                    } else if let p = requirePairingProblem {
+                        let reason = withoutFullStop(p.reason)
+                        Warning(p.wanted
+                                ? "Pairing is required until Sill quits: Sill couldn’t update the keychain (\(reason)). Try again."
+                                : "Pairing is still required: Sill couldn’t update the keychain (\(reason)). Try again.")
                     }
-                    Toggle(DarkenPolicy.Words.pointerToggle, isOn: $darkenHidesPointer)
-                    Picker(DarkenPolicy.Words.waitPicker, selection: $darkenWait) {
-                        ForEach(HostConfig.DarkenWait.allCases, id: \.self) { wait in
-                            Text(DarkenPolicy.Words.waitChoice(wait)).tag(wait)
+                } footer: {
+                    if requirePairing {
+                        Footnote("Each iPhone or iPad pairs once: over the USB cable by itself, or on Wi\u{2011}Fi with a code this Mac shows when the device asks. Everything devices send and receive is encrypted.")
+                    } else {
+                        Label("Any device on your network (or nearby, with Direct Wireless Connection on) and any app on this Mac can see and control it without pairing. Connections are still encrypted.",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Section {
+                    Toggle("Show the pairing window to screen sharing", isOn: $showPairingWindowToScreenSharing)
+                } footer: {
+                    Footnote("Turn this on to pair while you use this Mac through Screen Sharing or another remote desktop app, as you would a Mac without a display. While it’s on, anyone who can see this Mac’s screen remotely can read the code. Devices streaming this Mac never show the window.")
+                }
+                // The off-console view (docs/off-console-plan.md, issue #316): at once, no restart; the Mac's alone.
+                Section {
+                    Toggle("Show this account while another user is on the screen", isOn: $offConsoleView)
+                } footer: {
+                    Footnote("For a Mac you reach only through Sill. While another user, or the login window, is on this Mac’s screen, devices see this account’s own desktop and windows instead of nothing: not what the screen shows, and nothing they tap or type reaches this account until it’s back on the screen.")
+                }
+                // Darken this Mac's screen (docs/privacy-mode-plan.md, part 2; #133, #323): at once, no restart; the Mac's
+                // alone. While it is on, its two switches (the plan's open decisions 2 and 3) and Accessibility's warning, the
+                // pointer's switch (open decision 14) and the wait after the last device leaves (Noah, 2026-11-24).
+                Section {
+                    Toggle(DarkenPolicy.Words.toggle, isOn: $darkenScreen)
+                    if darkenScreen {
+                        Toggle(DarkenPolicy.Words.awayToggle, isOn: $darkenOnlyAway)
+                        Toggle(DarkenPolicy.Words.keysToggle, isOn: $darkenKeysLock)
+                        if darkenKeysLock, !accessibility {
+                            Warning(DarkenPolicy.Words.accessibilityWarning)
+                        }
+                        Toggle(DarkenPolicy.Words.pointerToggle, isOn: $darkenHidesPointer)
+                        Picker(DarkenPolicy.Words.waitPicker, selection: $darkenWait) {
+                            ForEach(HostConfig.DarkenWait.allCases, id: \.self) { wait in
+                                Text(DarkenPolicy.Words.waitChoice(wait)).tag(wait)
+                            }
                         }
                     }
+                } footer: {
+                    Footnote(darkenScreen ? DarkenPolicy.Words.footnoteOn(onlyAway: darkenOnlyAway, keysLock: darkenKeysLock,
+                                                                          wait: darkenWait.seconds, lock: lockAfterSession)
+                                          : DarkenPolicy.Words.footnoteOff)
                 }
-            } footer: {
-                Footnote(darkenScreen ? DarkenPolicy.Words.footnoteOn(onlyAway: darkenOnlyAway, keysLock: darkenKeysLock,
-                                                                      wait: darkenWait.seconds, lock: lockAfterSession)
-                                      : DarkenPolicy.Words.footnoteOff)
-            }
-            // Lock this Mac when the last device leaves (docs/privacy-mode-plan.md, part 1; #283, #275): at once, no
-            // restart; the Mac's alone. While it is on, its two switches (#275's display; the plan's open decision 5's
-            // scope) and its warning, from the host's status.
-            Section {
-                Toggle(PrivacyPolicy.Words.toggle, isOn: $lockAfterSession)
-                if lockAfterSession {
-                    Toggle(PrivacyPolicy.Words.sleepToggle, isOn: $lockSleepsDisplay)
-                    Toggle(PrivacyPolicy.Words.awayToggle, isOn: $lockOnlyAfterAway)
-                    if let warning = privacyLock.warning {
-                        Warning(warning)
+                // Lock this Mac when the last device leaves (docs/privacy-mode-plan.md, part 1; #283, #275): at once, no
+                // restart; the Mac's alone. While it is on, its two switches (#275's display; the plan's open decision 5's
+                // scope) and its warning, from the host's status.
+                Section {
+                    Toggle(PrivacyPolicy.Words.toggle, isOn: $lockAfterSession)
+                    if lockAfterSession {
+                        Toggle(PrivacyPolicy.Words.sleepToggle, isOn: $lockSleepsDisplay)
+                        Toggle(PrivacyPolicy.Words.awayToggle, isOn: $lockOnlyAfterAway)
+                        if let warning = privacyLock.warning {
+                            Warning(warning)
+                        }
                     }
+                } footer: {
+                    Footnote(lockAfterSession ? PrivacyPolicy.Words.footnoteOn(PrivacyPolicy.grace, sleeps: lockSleepsDisplay, onlyAway: lockOnlyAfterAway)
+                                              : PrivacyPolicy.Words.footnoteOff)
                 }
-            } footer: {
-                Footnote(lockAfterSession ? PrivacyPolicy.Words.footnoteOn(PrivacyPolicy.grace, sleeps: lockSleepsDisplay, onlyAway: lockOnlyAfterAway)
-                                          : PrivacyPolicy.Words.footnoteOff)
+                pairedDevices
             }
-            pairedDevices
         }
     }
 
@@ -229,23 +234,25 @@ struct PairedDeviceRow: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        LabeledContent {
-            Button("Remove", action: remove)
-        } label: {
-            if editing {
-                TextField("Name", text: $text)
-                    .focused($focused)
-                    .onSubmit {
-                        rename(text)
-                        editing = false
-                    }
-                    .onExitCommand { editing = false }
-            } else {
-                Text(device.name)
-                    .onTapGesture(count: 2) { startEditing() }
-                    .accessibilityAction(named: "Rename") { startEditing() }
+        WithPerceptionTracking {
+            LabeledContent {
+                Button("Remove", action: remove)
+            } label: {
+                if editing {
+                    TextField("Name", text: $text)
+                        .focused($focused)
+                        .onSubmit {
+                            rename(text)
+                            editing = false
+                        }
+                        .onExitCommand { editing = false }
+                } else {
+                    Text(device.name)
+                        .onTapGesture(count: 2) { startEditing() }
+                        .accessibilityAction(named: "Rename") { startEditing() }
+                }
+                Text(Self.detail(device, now: now ?? Date()))
             }
-            Text(Self.detail(device, now: now ?? Date()))
         }
     }
 

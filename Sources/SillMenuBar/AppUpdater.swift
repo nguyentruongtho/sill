@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import Observation
+import Perception
 import Security
 import StreamProtocol
 
@@ -20,7 +20,7 @@ import StreamProtocol
 /// detached Tasks; each answer carries the attempt it belongs to, and an answer for an attempt since
 /// cancelled or replaced is dropped before it touches anything. The quit starts from a run-loop Timer,
 /// never a Task (AppDelegate's modal-loop rule); so do the automatic update's looks for a quiet moment.
-@MainActor @Observable
+@MainActor @Perceptible
 final class AppUpdater {
     typealias Policy = UpdateInstallPolicy
     typealias Auto = UpdateAutoPolicy
@@ -34,7 +34,7 @@ final class AppUpdater {
     let available: Bool
     /// Sill.app itself, in a .app bundle, with a version: it answers an update's watcher whatever its own
     /// key list says (a later Sill without Update Now must still tell the watcher it runs, or it is put back).
-    @ObservationIgnored private let isApp: Bool
+    @PerceptionIgnored private let isApp: Bool
     /// What the automatic update remembers, its switch among it (AutoUpdateStore's, mirrored for Settings):
     /// the cooling-off's first sights among it (UpdateAutoPolicy.Memory.seen), across launches.
     private(set) var memory: Auto.Memory
@@ -42,67 +42,67 @@ final class AppUpdater {
     /// Wired by AppModel: the release the check offers; whether the check runs on a test feed or a test
     /// version; the connected devices; whether the daily check is on; whether a pairing window is open;
     /// and the host's hold on new sessions (StreamCoordinator.holdNewSessions: how many are connected).
-    @ObservationIgnored var offer: () -> UpdatePolicy.Offer? = { nil }
-    @ObservationIgnored var checkerUsesTestValues: () -> Bool = { false }
-    @ObservationIgnored var devices: () -> [Policy.Device] = { [] }
-    @ObservationIgnored var checkOn: () -> Bool = { false }
-    @ObservationIgnored var pairing: () -> Bool = { false }
-    @ObservationIgnored var hold: (Bool) -> Int = { _ in 0 }
+    @PerceptionIgnored var offer: () -> UpdatePolicy.Offer? = { nil }
+    @PerceptionIgnored var checkerUsesTestValues: () -> Bool = { false }
+    @PerceptionIgnored var devices: () -> [Policy.Device] = { [] }
+    @PerceptionIgnored var checkOn: () -> Bool = { false }
+    @PerceptionIgnored var pairing: () -> Bool = { false }
+    @PerceptionIgnored var hold: (Bool) -> Int = { _ in 0 }
     /// The check's latest release, newer or not (UpdateChecker.latest): Update Now's choice beside a nightly.
-    @ObservationIgnored var latestRelease: () -> UpdatePolicy.Offer? = { nil }
+    @PerceptionIgnored var latestRelease: () -> UpdatePolicy.Offer? = { nil }
     /// The newest nightly the last look found (plan §16), while "Use nightly builds" is on.
     private(set) var nightlyOffer: UpdatePolicy.Offer?
     /// Where this Sill is a nightly and the check's latest release has its version: the build that release's signed
     /// manifest names (`lookAtRelease`), which tells whether the release holds this nightly's code (plan §16.3).
     private(set) var lookedRelease: Policy.ReleaseBuild?
 
-    @ObservationIgnored private let installer: UpdateInstaller
+    @PerceptionIgnored private let installer: UpdateInstaller
     /// The nightly channel's (Endpoints.nightly, the nightly key alone; plan §16).
-    @ObservationIgnored private let nightlyInstaller: UpdateInstaller
+    @PerceptionIgnored private let nightlyInstaller: UpdateInstaller
     /// This bundle's build (CFBundleVersion) and whether it is a nightly (`SillChannel` in its signed Info.plist).
-    @ObservationIgnored private let runningBuild: Int?
-    @ObservationIgnored private let runningIsNightly: Bool
-    @ObservationIgnored private var lookingAtNightly = false
-    @ObservationIgnored private var lookingAtRelease = false
-    @ObservationIgnored private let store: AutoUpdateStore
-    @ObservationIgnored private let bundle: URL
+    @PerceptionIgnored private let runningBuild: Int?
+    @PerceptionIgnored private let runningIsNightly: Bool
+    @PerceptionIgnored private var lookingAtNightly = false
+    @PerceptionIgnored private var lookingAtRelease = false
+    @PerceptionIgnored private let store: AutoUpdateStore
+    @PerceptionIgnored private let bundle: URL
     /// This bundle's own version (its signed Info.plist, read at launch), never a test version.
-    @ObservationIgnored private let runningVersion: SillVersion?
-    @ObservationIgnored private var runningCodeCache: UpdateInstaller.RunningCode?
+    @PerceptionIgnored private let runningVersion: SillVersion?
+    @PerceptionIgnored private var runningCodeCache: UpdateInstaller.RunningCode?
     /// The release the update under way is for: it goes on with it whatever a later check says.
-    @ObservationIgnored private var target: UpdatePolicy.Offer?
-    @ObservationIgnored private var attempt = 0
-    @ObservationIgnored private var cancel: UpdateInstaller.Cancel?
-    @ObservationIgnored private var staging: URL?
-    @ObservationIgnored private var prepared: (release: Policy.Release, manifest: UpdateManifest)?
-    @ObservationIgnored private var zip: URL?
-    @ObservationIgnored private var unpacked: URL?
-    @ObservationIgnored private var checked: Policy.Checked?
+    @PerceptionIgnored private var target: UpdatePolicy.Offer?
+    @PerceptionIgnored private var attempt = 0
+    @PerceptionIgnored private var cancel: UpdateInstaller.Cancel?
+    @PerceptionIgnored private var staging: URL?
+    @PerceptionIgnored private var prepared: (release: Policy.Release, manifest: UpdateManifest)?
+    @PerceptionIgnored private var zip: URL?
+    @PerceptionIgnored private var unpacked: URL?
+    @PerceptionIgnored private var checked: Policy.Checked?
     /// The running code's cdhash, which the copy put aside by the swap must still show to be put back.
-    @ObservationIgnored private var oldCDHash: String?
+    @PerceptionIgnored private var oldCDHash: String?
     /// The new Sill's process once it finished launching (the watcher's).
-    @ObservationIgnored private var newPID: pid_t?
-    @ObservationIgnored private var watch: Timer?
-    @ObservationIgnored private var shownProgress: (Int64, Date) = (0, .distantPast)
-    @ObservationIgnored private var loggedRefusal: Policy.Refusal?
-    @ObservationIgnored private var refreshing = false
+    @PerceptionIgnored private var newPID: pid_t?
+    @PerceptionIgnored private var watch: Timer?
+    @PerceptionIgnored private var shownProgress: (Int64, Date) = (0, .distantPast)
+    @PerceptionIgnored private var loggedRefusal: Policy.Refusal?
+    @PerceptionIgnored private var refreshing = false
     /// What waits for the look in flight (a click while Settings' once-a-second look runs).
-    @ObservationIgnored private var afterRefresh: [(Policy.Refusal?) -> Void] = []
+    @PerceptionIgnored private var afterRefresh: [(Policy.Refusal?) -> Void] = []
     /// The automatic update's wait for a quiet moment: since when the copy waits, since when no device
     /// was seen, the Timer that looks, GitHub asked again, and the host's hold on new sessions.
-    @ObservationIgnored private var waitingSince: Date?
-    @ObservationIgnored private var quietSince = Date()
-    @ObservationIgnored private var quietTimer: Timer?
-    @ObservationIgnored private var asking = false
-    @ObservationIgnored private var holding = false
-    @ObservationIgnored private var loggedAutomatic: String?
+    @PerceptionIgnored private var waitingSince: Date?
+    @PerceptionIgnored private var quietSince = Date()
+    @PerceptionIgnored private var quietTimer: Timer?
+    @PerceptionIgnored private var asking = false
+    @PerceptionIgnored private var holding = false
+    @PerceptionIgnored private var loggedAutomatic: String?
     /// The person quit Sill while an install step ran (AppDelegate): the new copy is not started then.
-    @ObservationIgnored private var quitting = false
+    @PerceptionIgnored private var quitting = false
     /// The notes an earlier Sill left were read (`afterHostUp`, off the main actor), or there are none to read
     /// (the host didn't start): the automatic update waits for that, so what they say (a put-back) is known
     /// before it begins anything.
-    @ObservationIgnored private var notesSettled = false
-    @ObservationIgnored private var considerWhenSettled = false
+    @PerceptionIgnored private var notesSettled = false
+    @PerceptionIgnored private var considerWhenSettled = false
 
     init(bundled: Bool, accessGroup: String?) {
         let trust = Policy.Trust.release

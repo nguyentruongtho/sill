@@ -1,3 +1,4 @@
+import Perception
 import AppKit
 import SwiftUI
 import SillHostCore
@@ -7,18 +8,20 @@ import StreamProtocol
 /// app's settings, with the model's actions.
 struct LiveRemoteAccessPane: View {
     let model: AppModel
-    @Bindable var settings: HostSettings
+    @Perception.Bindable var settings: HostSettings
 
     var body: some View {
-        RemoteAccessPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
-                         remoteAccess: $settings.config.remoteAccess,
-                         internetAccess: $settings.config.internetAccess,
-                         port: settings.config.remotePort,
-                         addressName: settings.remoteAddressName,
-                         actions: RemoteAccessPane.Actions(
-                             setPort: { settings.config.remotePort = $0 },
-                             setAddressName: { settings.remoteAddressName = $0 },
-                             showDevices: { model.showSettings?(.devices) }))
+        WithPerceptionTracking {
+            RemoteAccessPane(status: model.coordinator?.status.snapshot.remote ?? RemoteStatus(),
+                             remoteAccess: $settings.config.remoteAccess,
+                             internetAccess: $settings.config.internetAccess,
+                             port: settings.config.remotePort,
+                             addressName: settings.remoteAddressName,
+                             actions: RemoteAccessPane.Actions(
+                                 setPort: { settings.config.remotePort = $0 },
+                                 setAddressName: { settings.remoteAddressName = $0 },
+                                 showDevices: { model.showSettings?(.devices) }))
+        }
     }
 }
 
@@ -53,27 +56,29 @@ struct RemoteAccessPane: View {
     private var on: Bool { remoteAccess && available }
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Remote access", isOn: $remoteAccess)
-                    .disabled(!available)
-                if let problem = status.identityProblem {
-                    // The system's messages end with a full stop of their own.
-                    let reason = problem.hasSuffix(".") ? String(problem.dropLast()) : problem
-                    Warning("Remote access isn’t available: Sill couldn’t use the keychain (\(reason)).")
+        WithPerceptionTracking {
+            Form {
+                Section {
+                    Toggle("Remote access", isOn: $remoteAccess)
+                        .disabled(!available)
+                    if let problem = status.identityProblem {
+                        // The system's messages end with a full stop of their own.
+                        let reason = problem.hasSuffix(".") ? String(problem.dropLast()) : problem
+                        Warning("Remote access isn’t available: Sill couldn’t use the keychain (\(reason)).")
+                    }
+                } footer: {
+                    Footnote("Lets the iPhone and iPad you pair connect to this Mac from other networks: through a VPN such as Tailscale, or through a port you forward on your router. Sill turns away every device you haven’t paired, and encrypts everything the paired ones send and receive.")
                 }
-            } footer: {
-                Footnote("Lets the iPhone and iPad you pair connect to this Mac from other networks: through a VPN such as Tailscale, or through a port you forward on your router. Sill turns away every device you haven’t paired, and encrypts everything the paired ones send and receive.")
-            }
-            if on { addresses }
-            pairedDevices
-            if on { internet }
-            Section {
-                LabeledContent {
-                    Button("Open Energy Settings…") { Self.openEnergySettings() }
-                } label: {
-                    Text("Sleep")
-                    Text("This Mac can’t be reached while it’s asleep. While a device is connected from away, Sill keeps it from going to sleep by itself.")
+                if on { addresses }
+                pairedDevices
+                if on { internet }
+                Section {
+                    LabeledContent {
+                        Button("Open Energy Settings…") { Self.openEnergySettings() }
+                    } label: {
+                        Text("Sleep")
+                        Text("This Mac can’t be reached while it’s asleep. While a device is connected from away, Sill keeps it from going to sleep by itself.")
+                    }
                 }
             }
         }
@@ -367,15 +372,17 @@ private struct CopyButton: View {
     @State private var copied = false
 
     var body: some View {
-        Button(copied ? "Copied" : "Copy") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            copied = true
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1.5))
-                copied = false
+        WithPerceptionTracking {
+            Button(copied ? "Copied" : "Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(text, forType: .string)
+                copied = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
             }
+            .accessibilityLabel(copied ? "Copied" : spoken)
         }
-        .accessibilityLabel(copied ? "Copied" : spoken)
     }
 }

@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 import SillHostCore
 
 /// The app's settings: the host's knobs (`config`) and a few facts the UI remembers, all in
@@ -37,7 +37,7 @@ import SillHostCore
 /// updateLatestTag, updateLatestURL, in the same defaults). So is `showPairingWindowToScreenSharing`
 /// (Settings › Devices, issue #108): only the pairing window reads it, never the host, and it lives
 /// here rather than beside Require pairing because it lets no device in (PairingWindowSharing).
-@MainActor @Observable
+@MainActor @Perceptible
 final class HostSettings {
     enum Key {
         static let maxFPS = "maxFPS", captureScale = "captureScale", bitrate = "bitrate"
@@ -75,7 +75,7 @@ final class HostSettings {
         }
     }
     /// Called after `config` changed and was saved, on the main actor, before the assignment returns.
-    @ObservationIgnored var onChange: (@MainActor () -> Void)?
+    @PerceptionIgnored var onChange: (@MainActor () -> Void)?
 
     /// The Settings tab shown last, reopened next time.
     var settingsTab: SettingsTab { didSet { defaults.set(settingsTab.rawValue, forKey: Key.settingsTab) } }
@@ -120,7 +120,7 @@ final class HostSettings {
             onAddressNameChange?()
         }
     }
-    @ObservationIgnored var onAddressNameChange: (@MainActor () -> Void)?
+    @PerceptionIgnored var onAddressNameChange: (@MainActor () -> Void)?
     /// "Check for updates automatically" (Settings › General): once a day, GitHub's releases feed
     /// (UpdateChecker). On by default; `-updateCheck 0` turns it off for one run without saving.
     var updateCheck: Bool {
@@ -131,7 +131,7 @@ final class HostSettings {
             onUpdateCheckChange?()
         }
     }
-    @ObservationIgnored var onUpdateCheckChange: (@MainActor () -> Void)?
+    @PerceptionIgnored var onUpdateCheckChange: (@MainActor () -> Void)?
 
     /// "Show the pairing window to screen sharing" (Settings › Devices; issue #108): Screen Sharing,
     /// Apple Remote Desktop and VNC apps show the pairing window, its QR code and its code, so a Mac
@@ -146,7 +146,7 @@ final class HostSettings {
             onPairingWindowSharingChange?()
         }
     }
-    @ObservationIgnored var onPairingWindowSharingChange: (@MainActor () -> Void)?
+    @PerceptionIgnored var onPairingWindowSharingChange: (@MainActor () -> Void)?
 
     /// Under Darken this Mac's screen (Settings › Devices; docs/privacy-mode-plan.md, part 2): only while a device is
     /// away from home (on by default) or whenever one is connected. Kept while darkening is off, so turning it on again
@@ -165,7 +165,7 @@ final class HostSettings {
         set { config.darkenScreen = DarkenPolicy.scope(on: newValue, onlyAway: darkenOnlyAway) }
     }
 
-    @ObservationIgnored private let defaults: UserDefaults
+    @PerceptionIgnored private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults

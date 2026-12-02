@@ -301,7 +301,7 @@ enum WindowPlacement {
             let size = window.frame.size
             window.setFrameOrigin(NSPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2))
         }
-        NSApp.activate()
+        NSApp.activateCompat()
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async {
             MainActor.assumeIsolated {

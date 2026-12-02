@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import CoreGraphics
-import Observation
+import Perception
 import SillHostCore
 import StreamProtocol
 
@@ -13,7 +13,7 @@ import StreamProtocol
 /// Read on demand, never on a background timer: when the menu opens, once a second while the
 /// Permissions pane is on screen, when Sill becomes active, and whenever the host's status changes
 /// (a revoked Screen Recording stops the capture, which shows up here on the next read).
-@MainActor @Observable
+@MainActor @Perceptible
 final class PermissionsModel {
     private(set) var screenRecording = CGPreflightScreenCaptureAccess()
     private(set) var accessibility = AXIsProcessTrusted()
@@ -30,7 +30,7 @@ final class PermissionsModel {
     /// Only inside Sill.app: relaunching the bare binary would open its folder instead.
     let canRelaunch = Bundle.main.bundleURL.pathExtension == "app"
 
-    @ObservationIgnored private let settings: HostSettings
+    @PerceptionIgnored private let settings: HostSettings
 
     init(settings: HostSettings) {
         self.settings = settings

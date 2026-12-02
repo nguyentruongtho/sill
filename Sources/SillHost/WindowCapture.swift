@@ -40,7 +40,9 @@ final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         config.colorSpaceName = CGColorSpace.sRGB
         if let sourceRect {
             config.sourceRect = sourceRect
-            config.ignoreShadowsDisplay = true                 // the crop is the window's frame; its shadow would be clipped anyway
+            if #available(macOS 14, *) {
+                config.ignoreShadowsDisplay = true             // the crop is the window's frame; its shadow would be clipped anyway
+            }
             config.backgroundColor = Self.black                  // deterministic black behind the rounded corners
         }
 
@@ -57,7 +59,14 @@ final class WindowCapture: NSObject, SCStreamOutput, SCStreamDelegate {
             throw error
         }
         let crop = sourceRect.map { String(format: " sourceRect (%.0f,%.0f,%.0f,%.0f)", $0.minX, $0.minY, $0.width, $0.height) } ?? ""
-        print("Capture started: \(width)×\(height) @\(fps) fps, cursor \(showsCursor ? "in" : "out"), filter \(filter.contentRect.size) scale \(filter.pointPixelScale)"
+        // The filter's own size and scale are macOS 14's (SCContentFilter.contentRect, pointPixelScale).
+        let filterWords: String
+        if #available(macOS 14, *) {
+            filterWords = "filter \(filter.contentRect.size) scale \(filter.pointPixelScale)"
+        } else {
+            filterWords = "filter (size and scale not given before macOS 14)"
+        }
+        print("Capture started: \(width)×\(height) @\(fps) fps, cursor \(showsCursor ? "in" : "out"), \(filterWords)"
               + crop + (scaleWords.map { ", " + $0 } ?? ""))
     }
 

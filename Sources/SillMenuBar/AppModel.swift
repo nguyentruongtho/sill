@@ -1,5 +1,5 @@
 import AppKit
-import Observation
+import Perception
 import Security
 import SillHostCore
 import StreamProtocol
@@ -7,7 +7,7 @@ import StreamProtocol
 /// Owns the host for the app: the settings, the coordinator, remote access and the small models
 /// the menu and the windows bind to. Works out what the status item says (`presentation`)
 /// whenever any of it changes, and holds the App Nap and sleep guard. Main actor.
-@MainActor @Observable
+@MainActor @Perceptible
 final class AppModel {
     let settings: HostSettings
     let permissions: PermissionsModel
@@ -53,27 +53,27 @@ final class AppModel {
     nonisolated static let bundled = AppIdentity.isSillApp(launchIdentity)
 
     /// Wired by the app delegate: the status item's glyph and tooltip, and the windows.
-    @ObservationIgnored var onPresentation: ((StatusPresentation) -> Void)?
-    @ObservationIgnored var showSettings: ((SettingsTab?) -> Void)?
-    @ObservationIgnored var showLog: (() -> Void)?
+    @PerceptionIgnored var onPresentation: ((StatusPresentation) -> Void)?
+    @PerceptionIgnored var showSettings: ((SettingsTab?) -> Void)?
+    @PerceptionIgnored var showLog: (() -> Void)?
     /// Shows the pairing window with this offer (or brings it forward with the same code).
-    @ObservationIgnored var showPairing: ((RemoteAccess.PairingOffer) -> Void)?
+    @PerceptionIgnored var showPairing: ((RemoteAccess.PairingOffer) -> Void)?
     /// The pairing window, if it shows a code, brought forward and key; false when it shows none.
-    @ObservationIgnored var bringPairingForward: (() -> Bool)?
+    @PerceptionIgnored var bringPairingForward: (() -> Bool)?
     /// Closes the pairing window as its Cancel does; false when it was not on screen.
-    @ObservationIgnored var closePairingWindow: (() -> Bool)?
+    @PerceptionIgnored var closePairingWindow: (() -> Bool)?
     /// The notice for a device that paired by itself over the USB cable (its paired name and key).
-    @ObservationIgnored var showCableNotice: ((CableNotice) -> Void)?
+    @PerceptionIgnored var showCableNotice: ((CableNotice) -> Void)?
     /// TEST ONLY (-SillSettingsAfter): the Settings window's controller, once it has been made.
-    @ObservationIgnored var settingsWindowForTests: (() -> SettingsWindowController?)?
+    @PerceptionIgnored var settingsWindowForTests: (() -> SettingsWindowController?)?
 
-    @ObservationIgnored private var loggedStatus: String?
-    @ObservationIgnored private var napActivity: NSObjectProtocol?
-    @ObservationIgnored private var napHold = NapHold.none
+    @PerceptionIgnored private var loggedStatus: String?
+    @PerceptionIgnored private var napActivity: NSObjectProtocol?
+    @PerceptionIgnored private var napHold = NapHold.none
     /// Recomputes the presentation when a menu item that lasts a while runs out with nothing else
     /// changing then (the older-device item's 10 minutes).
-    @ObservationIgnored private var presentationExpiry: Task<Void, Never>?
-    @ObservationIgnored private var presentationExpiryAt: Date?
+    @PerceptionIgnored private var presentationExpiry: Task<Void, Never>?
+    @PerceptionIgnored private var presentationExpiryAt: Date?
 
     init() {
         let settings = HostSettings()
@@ -377,7 +377,7 @@ final class AppModel {
     /// once, before the change lands, so each change hops to the next main-actor turn, re-reads
     /// the permissions (a revoked one shows with the status change it causes) and re-arms.
     private func observePresentation() {
-        let next = withObservationTracking {
+        let next = withPerceptionTracking {
             currentPresentation()
         } onChange: { [weak self] in
             Task { @MainActor in

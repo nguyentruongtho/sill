@@ -1,13 +1,13 @@
 import AppKit
 import CoreImage
 import CoreImage.CIFilterBuiltins
-import Observation
+import Perception
 import SwiftUI
 import SillHostCore
 import StreamProtocol
 
 /// The offer the pairing window shows: set by the controller, read by its view.
-@MainActor @Observable
+@MainActor @Perceptible
 final class PairingWindowState {
     var offer: RemoteAccess.PairingOffer?
 }
@@ -107,17 +107,19 @@ private struct LivePairDeviceView: View {
     let close: () -> Void
 
     var body: some View {
-        if let offer = state.offer {
-            let status = model.coordinator?.status.snapshot.remote ?? RemoteStatus()
-            PairDeviceView(offer: offer, status: status, remoteAccess: model.settings.config.remoteAccess,
-                           actions: PairDeviceView.Actions(turnOn: { model.turnOnRemoteAccess() },
-                                                           newCode: { model.pairDevice() },
-                                                           changePort: { model.showSettings?(.remoteAccess) },
-                                                           close: close))
-                // Remote Access turned off (or the pane's Cancel) closed the pairing: so does the window.
-                .onChange(of: status.pairing) { _, pairing in
-                    if pairing == .closed { close() }
-                }
+        WithPerceptionTracking {
+            if let offer = state.offer {
+                let status = model.coordinator?.status.snapshot.remote ?? RemoteStatus()
+                PairDeviceView(offer: offer, status: status, remoteAccess: model.settings.config.remoteAccess,
+                               actions: PairDeviceView.Actions(turnOn: { model.turnOnRemoteAccess() },
+                                                               newCode: { model.pairDevice() },
+                                                               changePort: { model.showSettings?(.remoteAccess) },
+                                                               close: close))
+                    // Remote Access turned off (or the pane's Cancel) closed the pairing: so does the window.
+                    .onChangeCompat(of: status.pairing) { pairing in
+                        if pairing == .closed { close() }
+                    }
+            }
         }
     }
 }
@@ -181,42 +183,44 @@ struct PairDeviceView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if offer.byDevice {
-                // The name went through SafeText in the host, as every device-supplied name does.
-                Text(Self.askedLine(offer))
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Point it at this code, or tap Enter Code Instead and type the code.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                if let who = offer.requestedBy {
-                    Text("\(who) asked to pair.")
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 14) {
+                if offer.byDevice {
+                    // The name went through SafeText in the host, as every device-supplied name does.
+                    Text(Self.askedLine(offer))
                         .font(.headline)
                         .fixedSize(horizontal: false, vertical: true)
+                    Text("Point it at this code, or tap Enter Code Instead and type the code.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let who = offer.requestedBy {
+                        Text("\(who) asked to pair.")
+                            .font(.headline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("In Sill on your iPhone or iPad, tap this Mac, or tap Add a Mac… when you’re away, then point it at this code.")
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("In Sill on your iPhone or iPad, tap this Mac, or tap Add a Mac… when you’re away, then point it at this code.")
-                    .fixedSize(horizontal: false, vertical: true)
+                QRCodeView(text: offer.url, spent: isSpent)
+                    .opacity(isWaiting || isSpent ? 1 : 0.2)
+                    .frame(maxWidth: .infinity)
+                lower
+                if !remoteAccess, !offer.byDevice {
+                    Text("Remote Access is off. Paired devices can connect away from home once you turn it on.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                buttons
             }
-            QRCodeView(text: offer.url, spent: isSpent)
-                .opacity(isWaiting || isSpent ? 1 : 0.2)
-                .frame(maxWidth: .infinity)
-            lower
-            if !remoteAccess, !offer.byDevice {
-                Text("Remote Access is off. Paired devices can connect away from home once you turn it on.")
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            .padding(20)
+            .frame(width: 440)
+            .task(id: phase) {
+                // Paired: closes itself after 3 s, unless the Turn On line still has something to say
+                // (never on a window a device opened, which has no such line).
+                guard case .paired = phase, remoteAccess || offer.byDevice, now == nil else { return }
+                try? await Task.sleep(for: .seconds(3))
+                if !Task.isCancelled { actions.close() }
             }
-            buttons
-        }
-        .padding(20)
-        .frame(width: 440)
-        .task(id: phase) {
-            // Paired: closes itself after 3 s, unless the Turn On line still has something to say
-            // (never on a window a device opened, which has no such line).
-            guard case .paired = phase, remoteAccess || offer.byDevice, now == nil else { return }
-            try? await Task.sleep(for: .seconds(3))
-            if !Task.isCancelled { actions.close() }
         }
     }
 
@@ -367,7 +371,7 @@ struct CableNotice: Equatable {
     var id = UUID()
 }
 
-@MainActor @Observable
+@MainActor @Perceptible
 final class CableNoticeState {
     var notice: CableNotice?
 }
@@ -425,10 +429,12 @@ private struct LiveCableNoticeView: View {
     let close: () -> Void
 
     var body: some View {
-        if let notice = state.notice {
-            CableNoticeView(name: notice.name,
-                            actions: CableNoticeView.Actions(remove: { model.removeDevice(notice.fingerprint) }, close: close))
-                .id(notice.id)          // a new notice starts afresh: its own state and its own 10 s
+        WithPerceptionTracking {
+            if let notice = state.notice {
+                CableNoticeView(name: notice.name,
+                                actions: CableNoticeView.Actions(remove: { model.removeDevice(notice.fingerprint) }, close: close))
+                    .id(notice.id)          // a new notice starts afresh: its own state and its own 10 s
+            }
         }
     }
 }
@@ -456,43 +462,45 @@ struct CableNoticeView: View {
     static func firstLine(_ name: String) -> String { "\(name) is paired with this Mac." }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            if removed {
-                Label("\(name) can no longer connect.", systemImage: "minus.circle.fill")
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("Plugged in, it pairs again by itself when it asks. Unplug it to keep it out.")
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Label(Self.firstLine(name), systemImage: "checkmark.circle.fill")
-                    .font(.headline)
-                    .fixedSize(horizontal: false, vertical: true)
-                Text("It paired by itself over the USB cable, and can connect over Wi\u{2011}Fi and nearby from now on too.")
-                    .fixedSize(horizontal: false, vertical: true)
-                if let removeProblem {
-                    Warning("\(name) is still paired: Sill couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again.")
-                }
-            }
-            HStack {
-                Spacer()
-                if !removed {
-                    Button("Remove") {
-                        // Said only once the keychain kept it, as in the Devices pane.
-                        if let reason = actions.remove() { removeProblem = reason } else { removed = true; removeProblem = nil }
-                        clicks += 1
+        WithPerceptionTracking {
+            VStack(alignment: .leading, spacing: 14) {
+                if removed {
+                    Label("\(name) can no longer connect.", systemImage: "minus.circle.fill")
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("Plugged in, it pairs again by itself when it asks. Unplug it to keep it out.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Label(Self.firstLine(name), systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("It paired by itself over the USB cable, and can connect over Wi\u{2011}Fi and nearby from now on too.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let removeProblem {
+                        Warning("\(name) is still paired: Sill couldn’t update the keychain (\(withoutFullStop(removeProblem))). Try again.")
                     }
                 }
-                Button("OK", action: actions.close)
-                    .keyboardShortcut(.defaultAction)
+                HStack {
+                    Spacer()
+                    if !removed {
+                        Button("Remove") {
+                            // Said only once the keychain kept it, as in the Devices pane.
+                            if let reason = actions.remove() { removeProblem = reason } else { removed = true; removeProblem = nil }
+                            clicks += 1
+                        }
+                    }
+                    Button("OK", action: actions.close)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
-        }
-        .padding(20)
-        .frame(width: 440)
-        .task(id: clicks) {
-            // 10 s from when it appeared, and again from each Remove.
-            guard !still else { return }
-            try? await Task.sleep(for: Self.showsFor)
-            if !Task.isCancelled { actions.close() }
+            .padding(20)
+            .frame(width: 440)
+            .task(id: clicks) {
+                // 10 s from when it appeared, and again from each Remove.
+                guard !still else { return }
+                try? await Task.sleep(for: Self.showsFor)
+                if !Task.isCancelled { actions.close() }
+            }
         }
     }
 }
@@ -508,23 +516,25 @@ struct QRCodeView: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        if let image = QRCode.screenImage(for: text, displayScale: displayScale) {
-            // A whole number of points, so centring never lands the bitmap on half a pixel (which
-            // smooths every module's edge); the spare pixel is more white quiet zone.
-            let side = (CGFloat(image.width) / displayScale).rounded(.up)
-            if spent {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.secondary.opacity(0.12))
-                    .overlay(Image(systemName: "qrcode").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary))
-                    .frame(width: side, height: side)
-                    .accessibilityHidden(true)
-            } else {
-                Image(decorative: image, scale: displayScale)
-                    .frame(width: side, height: side, alignment: .topLeading)
-                    .background(Color.white)
-                    .accessibilityElement()
-                    .accessibilityLabel("Pairing code image")
-                    .accessibilityAddTraits(.isImage)
+        WithPerceptionTracking {
+            if let image = QRCode.screenImage(for: text, displayScale: displayScale) {
+                // A whole number of points, so centring never lands the bitmap on half a pixel (which
+                // smooths every module's edge); the spare pixel is more white quiet zone.
+                let side = (CGFloat(image.width) / displayScale).rounded(.up)
+                if spent {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.secondary.opacity(0.12))
+                        .overlay(Image(systemName: "qrcode").font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary))
+                        .frame(width: side, height: side)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(decorative: image, scale: displayScale)
+                        .frame(width: side, height: side, alignment: .topLeading)
+                        .background(Color.white)
+                        .accessibilityElement()
+                        .accessibilityLabel("Pairing code image")
+                        .accessibilityAddTraits(.isImage)
+                }
             }
         }
     }

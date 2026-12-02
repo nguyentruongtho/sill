@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 import ServiceManagement
 
 /// Launch at login, through SMAppService.mainApp. The system's status is the truth and nothing is
@@ -8,7 +8,7 @@ import ServiceManagement
 ///
 /// The login item records the bundle's path, so it follows the copy that registered it: keep one
 /// copy of Sill, in /Applications (Scripts/make-app.sh --install).
-@MainActor @Observable
+@MainActor @Perceptible
 final class LoginItemModel {
     private(set) var status: SMAppService.Status = .notRegistered
     /// The last register or unregister error, shown inline (never as an alert).

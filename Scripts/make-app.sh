@@ -144,7 +144,7 @@ if [ ! -f "$icon_out/compiled/Assets.car" ] || [ design/AppIcon.svg -nt "$icon_o
 JSON
     fi
     if [ -f "$doc/icon.json" ] && { [ "$doc" = "$PWD/Packaging/AppIcon.icon" ] || [ -f "$doc/Assets/Sill.png" ]; }; then
-        xcrun actool --compile "$icon_out/compiled" --platform macosx --minimum-deployment-target 14.0 \
+        xcrun actool --compile "$icon_out/compiled" --platform macosx --minimum-deployment-target 13.0 \
             --app-icon AppIcon --output-partial-info-plist "$icon_out/partial.plist" "$doc" >/dev/null \
             || echo "warning: actool could not compile the icon; Sill.app gets the generic icon" >&2
     else

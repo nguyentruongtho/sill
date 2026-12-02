@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Perception
 import StreamProtocol
 
 /// What the host is doing, as plain values for the menu bar app: the menu, the status item and
@@ -374,14 +374,14 @@ package struct PairedDeviceSummary: Equatable, Identifiable {
 
 /// The observable holder of the snapshot. The coordinator writes it (main actor, only when a value
 /// actually changes); SwiftUI and the app's observation loop read it.
-@MainActor @Observable
+@MainActor @Perceptible
 package final class HostStatus {
     package internal(set) var snapshot = HostStatusSnapshot()
     /// Called right after `snapshot` really changed, never for an update that changed nothing. The
     /// coordinator re-publishes the devices' settings state from here, which is how a stream
     /// starting, an encoder fallback or a virtual display problem reaches them. It must never call
     /// `update` itself.
-    @ObservationIgnored var onChange: (@MainActor () -> Void)?
+    @PerceptionIgnored var onChange: (@MainActor () -> Void)?
 
     init() {}
 

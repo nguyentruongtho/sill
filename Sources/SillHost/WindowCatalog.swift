@@ -566,8 +566,7 @@ final class WindowCatalog {
             config.width = max(2, Int(w.frame.width * sf))
             config.height = max(2, Int(w.frame.height * sf))
             config.showsCursor = false
-            let filter = SCContentFilter(desktopIndependentWindow: w)
-            guard let image = try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config),
+            guard let image = await Self.thumbnailImage(of: w, config: config),
                   let jpeg = Self.jpeg(image, quality: 0.6) else { continue }
             // Locked while it was taken: dropped (the unlock takes every thumbnail afresh).
             if withholding { return }
@@ -745,6 +744,41 @@ final class WindowCatalog {
     }
 
     // MARK: Image encoding (thread-safe)
+
+    /// One picture of `w` at `config`'s size: ScreenCaptureKit's screenshot on macOS 14 and later; before
+    /// it (macOS 13 has no SCScreenshotManager), the window server's image of the window, scaled down.
+    nonisolated private static func thumbnailImage(of w: SCWindow, config: SCStreamConfiguration) async -> CGImage? {
+        if #available(macOS 14, *) {
+            let filter = SCContentFilter(desktopIndependentWindow: w)
+            return try? await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        }
+        guard let full = legacyWindowImage(w.windowID) else { return nil }
+        return scaled(full, width: config.width, height: config.height)
+    }
+
+    /// CGWindowListCreateImage, looked up at run time: macOS 15's SDK marks it unavailable, and it is
+    /// only ever called on macOS 13, where it exists.
+    nonisolated private static func legacyWindowImage(_ id: CGWindowID) -> CGImage? {
+        typealias Create = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(sym, to: Create.self)
+        // CGRect.null: the window's own bounds. Options: kCGWindowListOptionIncludingWindow (8);
+        // image options: kCGWindowImageBoundsIgnoreFraming (1) | kCGWindowImageNominalResolution (16).
+        return create(.null, 8, id, 1 | 16)?.takeRetainedValue()
+    }
+
+    nonisolated private static func scaled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0,
+              let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.setFillColor(CGColor(gray: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
+    }
 
     nonisolated private static func jpeg(_ image: CGImage, quality: CGFloat) -> Data? {
         let data = NSMutableData()
