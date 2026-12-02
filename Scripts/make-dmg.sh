@@ -230,6 +230,11 @@ main() {
     cp .build/dmg/background.tiff "$writable/.background/background.tiff"
     cp "$app/Contents/Resources/AppIcon.icns" "$writable/.VolumeIcon.icns"
     "$tool" write "$writable" "${layout[@]}" >/dev/null
+    # Some Macs (endpoint security agents) drop a .TemporaryItems folder on any writable volume.
+    if [ -e "$writable/.TemporaryItems" ]; then
+        chmod -R u+rwx "$writable/.TemporaryItems" 2>/dev/null || true
+        rm -rf "$writable/.TemporaryItems" 2>/dev/null || ls -laleR "$writable/.TemporaryItems" >&2
+    fi
     detach "$writable_device" || fail "hdiutil can't detach the image being made ($writable_device)"
 
     hdiutil_retrying convert -ov "$work/rw.dmg" -format ULFO -o "$work/Sill.dmg" >/dev/null || fail "hdiutil can't compress the image"
