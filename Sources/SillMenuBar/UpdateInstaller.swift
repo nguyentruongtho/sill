@@ -401,7 +401,7 @@ final class UpdateInstaller: @unchecked Sendable {
             f.identifier = d[kSecCodeInfoIdentifier as String] as? String
             f.teamID = d[kSecCodeInfoTeamIdentifier as String] as? String
             f.flags = (d[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
-            f.stapledTicket = ((d[kSecCodeInfoStapledNotarizationTicket as String] as? Data)?.count ?? 0) > 0
+            f.stapledTicket = Self.stapledTicketKey.map { ((d[$0] as? Data)?.count ?? 0) > 0 } ?? false
             if let e = d[kSecCodeInfoEntitlementsDict as String] as? [String: Any] { f.entitlements = e.mapValues(Self.entitlement) }
             if let p = d[kSecCodeInfoPList as String] as? [String: Any] { f.plist = p.compactMapValues { $0 as? String } }
         }
@@ -410,6 +410,14 @@ final class UpdateInstaller: @unchecked Sendable {
         }
         return f
     }
+
+    /// kSecCodeInfoStapledNotarizationTicket, looked up at run time: macOS 13's Security framework has no
+    /// such symbol (its header gives no availability, so a direct reference makes dyld refuse to launch
+    /// Sill there). Without it no update reads as stapled, and the policy refuses it.
+    private static let stapledTicketKey: String? = {
+        guard let p = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "kSecCodeInfoStapledNotarizationTicket") else { return nil }
+        return p.assumingMemoryBound(to: CFString.self).pointee as String
+    }()
 
     /// The trust's judgement of `bundle` against the verified manifest.
     func check(_ bundle: URL, manifest: UpdateManifest, running: SillVersion, runningRequirement: SecRequirement?,
