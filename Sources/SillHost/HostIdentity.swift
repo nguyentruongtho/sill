@@ -83,7 +83,7 @@ package final class HostIdentity: @unchecked Sendable {
 
     /// Whether `signature` is the Mac's key's over `data` (`signRecord`).
     package func verifyRecord(_ data: Data, signature: Data) -> Bool {
-        guard let publicKey = SecKeyCopyPublicKey(remote.privateKey) else { return false }
+        guard let publicKey = RemoteKey.publicKey(of: remote.privateKey) else { return false }
         return SecKeyVerifySignature(publicKey, .ecdsaSignatureMessageX962SHA256, data as CFData, signature as CFData, nil)
     }
 

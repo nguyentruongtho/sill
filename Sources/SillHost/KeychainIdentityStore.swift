@@ -1,5 +1,6 @@
 import Foundation
 import Security
+import StreamProtocol
 
 /// Sill.app's identity store (docs/remote-access-plan.md §4.5, docs/keychain-plan.md): the Mac's key
 /// and trust list in a keychain, in one of two keychains chosen at launch.
@@ -104,10 +105,29 @@ package final class KeychainIdentityStore: IdentityStore {
         query.merge(scope()) { _, new in new }
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
+        var replacing = false
         if status == errSecSuccess, let item, CFGetTypeID(item) == SecKeyGetTypeID() {
-            return item as! SecKey      // the type was just checked
+            let key = item as! SecKey      // the type was just checked
+            // macOS 13 gives no public key for a login-keychain key unless its public half is stored
+            // beside it (RemoteKey.publicKey). A key made without one never made a TLS identity, so
+            // nothing was paired with it: it is replaced by one made with its public half.
+            guard accessGroup == nil, RemoteKey.publicKey(of: key) == nil else { return key }
+            replacing = true
+        } else if status != errSecItemNotFound {
+            throw Self.error("the key couldn’t be read", status)
         }
-        guard status == errSecItemNotFound else { throw Self.error("the key couldn’t be read", status) }
+        if replacing {
+            var delete: [String: Any] = [
+                kSecClass as String: kSecClassKey,
+                kSecAttrApplicationTag as String: Self.keyTag,
+                kSecAttrKeyClass as String: kSecAttrKeyClassPrivate,
+            ]
+            delete.merge(scope()) { _, new in new }
+            let deleted = SecItemDelete(delete as CFDictionary)
+            guard deleted == errSecSuccess || deleted == errSecItemNotFound else {
+                throw Self.error("the old key, which has no public key, couldn’t be removed", deleted)
+            }
+        }
         // No key here: make a fresh one. In data-protection mode this store never reads the login
         // keychain (no migration: it could not tell Sill's own legacy key from a planted one — see
         // the type), so a Mac with only a legacy key gets a fresh Mac ID and re-pairs; that is why
@@ -121,6 +141,14 @@ package final class KeychainIdentityStore: IdentityStore {
                 kSecAttrLabel as String: Self.label,
             ] as [String: Any],
         ]
+        if accessGroup == nil {
+            // Stored beside the private key so macOS 13 can give the public key back (RemoteKey.publicKey).
+            attributes[kSecPublicKeyAttrs as String] = [
+                kSecAttrIsPermanent as String: true,
+                kSecAttrApplicationTag as String: Self.keyTag,
+                kSecAttrLabel as String: Self.label,
+            ] as [String: Any]
+        }
         if let accessGroup {
             // For SecKeyCreateRandomKey the data-protection flag, access group and accessibility go
             // inside the private-key attributes, beside kSecAttrIsPermanent, so the stored key lands
@@ -136,6 +164,9 @@ package final class KeychainIdentityStore: IdentityStore {
         guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else {
             let reason = error.map { "\($0.takeRetainedValue())" } ?? "no reason given"
             throw IdentityStoreError("no key could be made in the keychain (\(reason))")
+        }
+        if accessGroup == nil, RemoteKey.publicKey(of: key) == nil {
+            throw IdentityStoreError("the new key in the keychain gives no public key")
         }
         return key
     }

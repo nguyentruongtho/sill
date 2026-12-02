@@ -44,13 +44,23 @@ public enum SPKI {
 
     /// The fingerprint of a P-256 public (or private) key; nil for any other kind of key.
     public static func fingerprint(of key: SecKey) -> Data? {
-        let pub = SecKeyCopyPublicKey(key) ?? key
+        let pub = RemoteKey.publicKey(of: key) ?? key
         guard let attrs = SecKeyCopyAttributes(pub) as? [String: Any],
-              (attrs[kSecAttrKeyType as String] as? String) == (kSecAttrKeyTypeECSECPrimeRandom as String),
-              (attrs[kSecAttrKeySizeInBits as String] as? Int) == 256,
+              isECPrime256(type: attrs[kSecAttrKeyType as String], size: attrs[kSecAttrKeySizeInBits as String]),
               let point = SecKeyCopyExternalRepresentation(pub, nil) as Data?, point.count == 65, point.first == 0x04
         else { return nil }
         return fingerprint(point: point)
+    }
+
+    /// Whether a key's type and size attributes say P-256. A login-keychain (CSSM) key on older macOS
+    /// may give either as a number or a string ("73" or 73, 256 or "256"), so both are taken.
+    static func isECPrime256(type: Any?, size: Any?) -> Bool {
+        func text(_ v: Any?) -> String? {
+            if let s = v as? String { return s }
+            if let n = v as? NSNumber { return n.stringValue }
+            return nil
+        }
+        return text(type) == (kSecAttrKeyTypeECSECPrimeRandom as String) && text(size) == "256"
     }
 
     /// The fingerprint of a certificate's key when it is P-256, else nil. Nothing else about the
@@ -97,7 +107,7 @@ public enum SelfSignedCertificate {
     /// to 9999-12-31. About 310 bytes. Rebuilt at every launch from the stored key: the pin is the
     /// key, so the certificate is never stored. Nil if the key cannot sign.
     public static func make(key: SecKey) -> Data? {
-        guard let pub = SecKeyCopyPublicKey(key),
+        guard let pub = RemoteKey.publicKey(of: key),
               let point = SecKeyCopyExternalRepresentation(pub, nil) as Data?, point.count == 65 else { return nil }
         var cn = [UInt8](repeating: 0, count: 8)
         var serial = [UInt8](repeating: 0, count: 16)
@@ -148,6 +158,32 @@ public struct RemoteIdentity: @unchecked Sendable {
         self.tls = tls
     }
 
+    /// Why `init?(privateKey:)` gives nil for `privateKey`: the first step that fails, for the log and
+    /// the Remote Access pane. Nil when every step works.
+    public static func failure(privateKey: SecKey) -> String? {
+        let pub = RemoteKey.publicKey(of: privateKey)
+        let attrs = (pub.flatMap { SecKeyCopyAttributes($0) } as? [String: Any]) ?? [:]
+        guard SPKI.fingerprint(of: privateKey) != nil else {
+            var error: Unmanaged<CFError>?
+            let point = pub.flatMap { SecKeyCopyExternalRepresentation($0, &error) } as Data?
+            let reason = error.map { " (\($0.takeRetainedValue()))" } ?? ""
+            return "no fingerprint: public key \(pub == nil ? "missing" : "present"), type \(attrs[kSecAttrKeyType as String].map { "\($0)" } ?? "nil"), "
+                + "size \(attrs[kSecAttrKeySizeInBits as String].map { "\($0)" } ?? "nil"), point \(point.map { "\($0.count) bytes" } ?? "none")\(reason)"
+        }
+        var error: Unmanaged<CFError>?
+        if SecKeyCreateSignature(privateKey, .ecdsaSignatureMessageX962SHA256, Data([0]) as CFData, &error) == nil {
+            return "the key can't sign (\(error.map { "\($0.takeRetainedValue())" } ?? "no reason given"))"
+        }
+        guard let der = SelfSignedCertificate.make(key: privateKey) else { return "no certificate could be made" }
+        guard let cert = SecCertificateCreateWithData(nil, der as CFData) else { return "the certificate didn't parse" }
+        guard SPKI.fingerprint(of: cert) == SPKI.fingerprint(of: privateKey) else {
+            return "the certificate's key differs (\(SPKI.fingerprint(of: cert) == nil ? "none read" : "another key"))"
+        }
+        guard let identity = SecIdentityCreate(nil, cert, privateKey) else { return "SecIdentityCreate refused the key and certificate" }
+        guard sec_identity_create(identity) != nil else { return "sec_identity_create refused the identity" }
+        return nil
+    }
+
     /// "5KD2Q7": the first characters of the Mac ID form of a fingerprint, for log lines and lists.
     public static func shortName(_ fingerprint: Data) -> String { String(MacID.make(fingerprint: fingerprint).prefix(6)) }
 }
@@ -160,6 +196,30 @@ public enum RemoteKey {
         let attrs: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
                                     kSecAttrKeySizeInBits as String: 256]
         return SecKeyCreateRandomKey(attrs as CFDictionary, nil)
+    }
+
+    /// The public key of `key`. `SecKeyCopyPublicKey` gives it for every key on macOS 14 and later
+    /// and on iOS; on macOS 13 a login-keychain (CSSM) private key gives none, so its stored partner
+    /// (the public key item with the same application label, the public key's SHA-1) is read instead.
+    public static func publicKey(of key: SecKey) -> SecKey? {
+        if let pub = SecKeyCopyPublicKey(key) { return pub }
+        #if os(macOS)
+        guard let attrs = SecKeyCopyAttributes(key) as? [String: Any],
+              let label = attrs[kSecAttrApplicationLabel as String] as? Data else { return nil }
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassKey,
+            kSecAttrKeyClass as String: kSecAttrKeyClassPublic,
+            kSecAttrApplicationLabel as String: label,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnRef as String: true,
+        ]
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess, let item,
+              CFGetTypeID(item) == SecKeyGetTypeID() else { return nil }
+        return (item as! SecKey)      // the type was just checked
+        #else
+        return nil
+        #endif
     }
 
     /// The private key as X9.63 (04 ‖ X ‖ Y ‖ D, 97 bytes), for a TEST ONLY file store.
@@ -179,7 +239,7 @@ public enum RemoteKey {
 
     /// The public key's 65-byte X9.63 point (04 ‖ X ‖ Y).
     public static func publicPoint(_ key: SecKey) -> Data? {
-        let pub = SecKeyCopyPublicKey(key) ?? key
+        let pub = publicKey(of: key) ?? key
         guard let d = SecKeyCopyExternalRepresentation(pub, nil) as Data?, d.count == 65 else { return nil }
         return d
     }

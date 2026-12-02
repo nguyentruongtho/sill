@@ -169,7 +169,8 @@ package final class RemoteAccess {
             let key = try store.loadOrCreateKey()
             let recognition = try store.loadOrCreateRecognitionKey()
             guard let id = HostIdentity(privateKey: key, recognitionKey: recognition) else {
-                throw IdentityStoreError("the key could not make a TLS identity")
+                let why = RemoteIdentity.failure(privateKey: key).map { ": \($0)" } ?? ""
+                throw IdentityStoreError("the key could not make a TLS identity\(why)")
             }
             paired = try store.loadPaired()
             identity = id
